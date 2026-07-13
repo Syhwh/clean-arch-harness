@@ -1,0 +1,74 @@
+services:
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    # Single-node replica set: multi-document transactions (the outbox
+    # pattern) do not work on a standalone mongod.
+    command: ['mongod', '--replSet', 'rs0', '--bind_ip_all']
+    ports:
+      - '27017:27017'
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - >-
+          try { rs.status().ok } catch (e) {
+            rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }).ok
+          }
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+  seed:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      NODE_ENV: development
+      MONGODB_URI: mongodb://mongo:27017/incidentflow?replicaSet=rs0
+      LOG_LEVEL: info
+    command: ['pnpm', '--filter', '@incidentflow/api', 'seed']
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: development
+      PORT: 4000
+      MONGODB_URI: mongodb://mongo:27017/incidentflow?replicaSet=rs0
+      CORS_ORIGIN: http://localhost:8080
+      LOG_LEVEL: info
+      WEB_APP_URL: http://localhost:8080
+    ports:
+      - '4000:4000'
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://localhost:4000/health/live']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    ports:
+      - '8080:80'
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  mongo-data:

@@ -1,0 +1,67 @@
+# Resolved stack profile — written by `harness-init`, read by every harness skill.
+# The BACKEND is fixed to the reference stack; only frontend + library + scope
+# choices vary. Edit via `harness-init` (re-run to update) or by hand, then keep
+# it in sync with engram.
+
+schemaVersion: 1
+
+project:
+  name: CHANGE_ME              # kebab-case; used as the pnpm workspace scope
+  packageManager: pnpm
+  nodeVersion: ">=22.12.0"
+  license: UNLICENSED
+
+# --- Fixed backend baseline (do not change without extending the harness) ---
+backend:
+  language: typescript
+  runtime: node
+  framework: express          # v5
+  database: mongodb           # mongoose, replica set (transactions required)
+  testRunner: vitest
+  validation: zod
+  logger: pino
+  passwordHash: argon2
+  # Which parts of the reference baseline to generate:
+  include:
+    crossCuttingInfra: true   # config/env fail-closed, logging, helmet+cors+rate-limit,
+                              # error handler, health, metrics, graceful shutdown
+    authModule: full          # full | trimmed | none   (trimmed = no invitations)
+    outboxPipeline: true      # outbox model + processor + event handler wiring
+    sampleModule: true        # a copy-me example aggregate (see firstModule below)
+
+# The first domain module the scaffold stamps as the reference to copy.
+firstModule:
+  name: CHANGE_ME             # e.g. "orders" (plural, kebab-case) — becomes modules/<name>
+  aggregate: CHANGE_ME        # e.g. "Order"
+  command: CHANGE_ME          # e.g. "placeOrder"
+  query: CHANGE_ME            # e.g. "listOrders"
+  event: CHANGE_ME            # e.g. "order.placed"
+
+# --- Variable frontend ---
+frontend:
+  enabled: true               # true | false
+  framework: react            # react (Vite, feature-sliced like apps/web)
+  styling: tailwind           # tailwind | css-modules | plain
+  dataLayer: tanstack-query
+  router: react-router
+  componentLib: none          # none | radix | headlessui
+  formValidation: zod         # shares the contracts package with the API
+
+# --- Infrastructure toggles ---
+infra:
+  dockerCompose: true         # Mongo single-node replica set + optional app services
+  ci: github-actions          # github-actions | none
+  metricsEndpoint: true       # expose /metrics (Prometheus)
+
+# --- Quality gates (default: identical to the reference repo) ---
+gates:
+  strictTdd: true             # failing test shown before implementation
+  lintMaxWarnings: 0
+  coverage:
+    lines: 75
+    statements: 75
+    functions: 70
+    branches: 60
+  integrationTests: true      # *.itest.ts against real replica-set Mongo
+  e2e: true                   # Playwright
+  architectureFitness: true   # dependency-direction / no-framework-in-domain check

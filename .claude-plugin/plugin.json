@@ -1,0 +1,13 @@
+{
+  "name": "clean-arch-harness",
+  "displayName": "Clean Architecture Harness",
+  "version": "0.1.0",
+  "description": "Reusable Claude Code harness that scaffolds and grows TS/Node/Express/Mongo projects in the hexagonal + CQRS + transactional-outbox + strict-TDD style. Interviews the project for its stack, persists a constitution, then drives plan -> scaffold -> test-first -> verify.",
+  "author": "dev@sharewordglobal.com",
+  "skills": [
+    "skills/harness-init",
+    "skills/harness-scaffold",
+    "skills/harness-tdd",
+    "skills/harness-verify"
+  ]
+}

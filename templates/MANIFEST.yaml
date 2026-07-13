@@ -1,0 +1,115 @@
+# Generation manifest — how harness-scaffold turns the vendored snapshot +
+# stack.yaml into a new project. Read alongside .harness/stack.yaml.
+#
+# Two template sources:
+#   templates/reference/   a vendored, known-good snapshot of the reference backend
+#                          (root config + apps/api + packages/contracts). Copied
+#                          for the FIXED baseline (infra, auth, health, contracts).
+#   templates/module/      a parameterized MINIMAL vertical slice, stamped as the
+#                          project's firstModule (and reused by harness-scaffold /
+#                          harness-tdd to add future modules).
+
+schemaVersion: 1
+
+# --- Token substitution: applied to every copied file's contents AND paths ---
+# Longest tokens first so replacement is unambiguous.
+substitutions:
+  - token: "@incidentflow/"      # package scope in imports + package.json
+    from: reference
+    replaceWith: "@{{project.name}}/"
+  - token: "incidentflow_refresh" # refresh cookie name
+    replaceWith: "{{project.name}}_refresh"
+  - token: "incidentflow.local"   # mail-from domain default
+    replaceWith: "{{project.name}}.local"
+  - token: "IncidentFlow"         # display strings
+    replaceWith: "{{project.displayName}}"
+  - token: "incidentflow"         # db name, workspace name, misc
+    replaceWith: "{{project.name}}"
+
+# Module-level placeholders for templates/module/ (PascalCase/camel/kebab forms).
+moduleTokens:
+  - "{{module}}"      # kebab plural dir name, e.g. orders
+  - "{{Aggregate}}"   # PascalCase, e.g. Order
+  - "{{aggregate}}"   # camelCase, e.g. order
+  - "{{Command}}"     # PascalCase command, e.g. PlaceOrder
+  - "{{command}}"     # camelCase command, e.g. placeOrder
+  - "{{Query}}"       # e.g. ListOrders
+  - "{{query}}"       # e.g. listOrders
+  - "{{event}}"       # dotted event type, e.g. order.placed
+
+# --- Module classification in the vendored snapshot ---
+modules:
+  always:                       # copied whenever backend.include.crossCuttingInfra
+    - apps/api/src/shared
+    - apps/api/src/config
+    - apps/api/src/infrastructure/database
+    - apps/api/src/modules/health
+    - apps/api/src/test-support
+    - apps/api/src/app.ts
+    - apps/api/src/server.ts
+    - packages/contracts
+  auth:                         # copied when backend.include.authModule != none
+    include:
+      - apps/api/src/modules/auth
+      - apps/api/src/modules/users        # thin model deps auth requires
+      - apps/api/src/modules/memberships
+      - apps/api/src/modules/organizations
+    trimmedDrops:               # when authModule == trimmed (no invitations)
+      - "**/*invitation*"
+      - "**/accept-invitation*"
+  workedExample:                # the rich incidents module — OPTIONAL learning bundle
+    include:
+      - apps/api/src/modules/incidents
+      - apps/api/src/modules/notifications
+    copyWhen: backend.include.workedExample   # default false; stamp firstModule instead
+
+# --- Trim rules keyed to stack.yaml toggles ---
+# Each rule: when the condition is false/omitted, remove the targets AND their
+# wiring (imports, router registration in app.ts, env keys). harness-scaffold is
+# responsible for the wiring surgery, not just file deletion.
+trims:
+  - when: backend.include.outboxPipeline == false
+    drop: ["**/outbox/**", "**/*.events.ts", "**/*event.handlers*"]
+    note: "Outbox is currently coupled inside the worked example; a lean project
+           without it also omits domain events. TODO: extract a shared outbox module."
+  - when: infra.dockerCompose == false
+    drop: ["docker-compose.yml", ".dockerignore"]
+  - when: infra.ci == none
+    drop: [".github/**"]
+  - when: infra.metricsEndpoint == false
+    drop: ["apps/api/src/shared/metrics/**"]
+    rewire: "remove /metrics route + countHttpRequests from app.ts"
+
+# --- Values injected from stack.yaml into specific files ---
+injections:
+  - file: apps/api/vitest.config.ts
+    set:
+      coverage.thresholds.lines: gates.coverage.lines
+      coverage.thresholds.statements: gates.coverage.statements
+      coverage.thresholds.functions: gates.coverage.functions
+      coverage.thresholds.branches: gates.coverage.branches
+  - file: package.json
+    set:
+      name: project.name
+      engines.node: project.nodeVersion
+      packageManager: "pnpm@<pinned>"
+
+# --- firstModule: stamp templates/module/ with the project's names ---
+firstModule:
+  source: templates/module
+  when: backend.include.sampleModule == true
+  rename:
+    "{{module}}": firstModule.name
+    "{{Aggregate}}": firstModule.aggregate
+    "{{command}}": firstModule.command
+    "{{query}}": firstModule.query
+    "{{event}}": firstModule.event
+  wire: "register the module's router in app.ts and its factory in server.ts"
+
+# --- Post-generation: prove the baseline is green before handing off ---
+postChecks:
+  - "pnpm install"
+  - "pnpm --filter @{{project.name}}/contracts build"
+  - "pnpm lint"
+  - "pnpm typecheck"
+  - "pnpm --filter @{{project.name}}/api test"
